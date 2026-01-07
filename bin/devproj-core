@@ -447,11 +447,13 @@ select_project() {
         --ansi \
     ) || true  # Don't exit on ESC
 
-    # Extract path from selection
+    # Extract name and path from selection
+    # Output format: "name\tpath" so shell wrapper can use both
     if [[ -n "$selected" ]]; then
-        local path
+        local name path
+        name=$(echo "$selected" | awk '{print $1}')
         path=$(echo "$selected" | sed 's/.*->  //' | sed 's/ (missing!)//')
-        echo "$path"
+        printf '%s\t%s\n' "$name" "$path"
     fi
 }
 
