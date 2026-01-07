@@ -1,0 +1,613 @@
+#!/usr/bin/env bash
+#
+# devproj-core v2 - Project Navigator Core Logic
+# Features: frecency sorting, tags, editor integration
+#
+# Usage (called by devproj shell function):
+#   devproj-core select [tag]    - Interactive fzf selection, outputs path
+#   devproj-core get <name>      - Output path for named project (tracks visit)
+#   devproj-core add [name] [path] [--tag tag1,tag2]
+#   devproj-core list [tag]      - List projects, optionally filtered by tag
+#   devproj-core remove <name>
+#   devproj-core tag <name> <tags...>
+#   devproj-core untag <name> <tags...>
+#   devproj-core code <name>     - Output path for VS Code
+#   devproj-core iterm <name>    - Output path for iTerm
+#   devproj-core help
+
+set -euo pipefail
+
+# Configuration
+CONFIG_DIR="$HOME/.config/devproj"
+PROJECTS_FILE="$CONFIG_DIR/projects.json"
+
+# Colors for stderr output (stdout reserved for paths)
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+DIM='\033[2m'
+NC='\033[0m' # No Color
+
+# Logging to stderr (stdout is for data output only)
+log_info()  { echo -e "${BLUE}[devproj]${NC} $*" >&2; }
+log_ok()    { echo -e "${GREEN}[devproj]${NC} $*" >&2; }
+log_warn()  { echo -e "${YELLOW}[devproj]${NC} $*" >&2; }
+log_error() { echo -e "${RED}[devproj]${NC} $*" >&2; }
+
+# Ensure jq is available
+require_jq() {
+    if ! command -v jq &>/dev/null; then
+        log_error "jq is required but not installed."
+        log_error "Install with: brew install jq"
+        exit 1
+    fi
+}
+
+# Ensure fzf is available
+require_fzf() {
+    if ! command -v fzf &>/dev/null; then
+        log_error "fzf is required but not installed."
+        log_error "Install with: brew install fzf"
+        exit 1
+    fi
+}
+
+# Initialize config if needed
+init_config() {
+    [[ -d "$CONFIG_DIR" ]] || mkdir -p "$CONFIG_DIR"
+    [[ -f "$PROJECTS_FILE" ]] || echo '{}' > "$PROJECTS_FILE"
+}
+
+# Migrate old format (string) to new format (object)
+migrate_data() {
+    local needs_migration
+    needs_migration=$(jq 'to_entries | map(select(.value | type == "string")) | length > 0' "$PROJECTS_FILE")
+
+    if [[ "$needs_migration" == "true" ]]; then
+        log_info "Migrating data to new format..."
+        local tmp_file
+        tmp_file=$(mktemp)
+        local now
+        now=$(date +%s)
+
+        jq --argjson now "$now" '
+            to_entries | map(
+                if .value | type == "string" then
+                    {key: .key, value: {path: .value, tags: [], visits: 0, last_visit: $now}}
+                else
+                    .
+                end
+            ) | from_entries
+        ' "$PROJECTS_FILE" > "$tmp_file"
+        mv "$tmp_file" "$PROJECTS_FILE"
+        log_ok "Migration complete!"
+    fi
+}
+
+# Get project count
+project_count() {
+    jq 'length' "$PROJECTS_FILE"
+}
+
+# Check if project exists
+project_exists() {
+    local name="$1"
+    jq -e --arg n "$name" 'has($n)' "$PROJECTS_FILE" &>/dev/null
+}
+
+# Get path for a project name
+get_project_path() {
+    local name="$1"
+    jq -r --arg n "$name" '.[$n].path // empty' "$PROJECTS_FILE"
+}
+
+# Get project data
+get_project() {
+    local name="$1"
+    jq --arg n "$name" '.[$n]' "$PROJECTS_FILE"
+}
+
+# Record a visit to update frecency
+record_visit() {
+    local name="$1"
+    local now
+    now=$(date +%s)
+
+    local tmp_file
+    tmp_file=$(mktemp)
+    jq --arg n "$name" --argjson now "$now" '
+        .[$n].visits = ((.[$n].visits // 0) + 1) |
+        .[$n].last_visit = $now
+    ' "$PROJECTS_FILE" > "$tmp_file"
+    mv "$tmp_file" "$PROJECTS_FILE"
+}
+
+# Calculate frecency score
+# Score = visits * recency_factor
+# recency_factor decays based on time since last visit
+calc_frecency() {
+    local visits="$1"
+    local last_visit="$2"
+    local now
+    now=$(date +%s)
+
+    local age_hours=$(( (now - last_visit) / 3600 ))
+    local recency_factor
+
+    if [[ $age_hours -lt 1 ]]; then
+        recency_factor=4
+    elif [[ $age_hours -lt 24 ]]; then
+        recency_factor=2
+    elif [[ $age_hours -lt 168 ]]; then  # 1 week
+        recency_factor=1
+    elif [[ $age_hours -lt 720 ]]; then  # 1 month
+        recency_factor=0.5
+    else
+        recency_factor=0.25
+    fi
+
+    # Use bc for floating point, or awk
+    awk "BEGIN {printf \"%.2f\", $visits * $recency_factor}"
+}
+
+# Add a project
+add_project() {
+    local name=""
+    local path=""
+    local tags=()
+
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --tag)
+                shift
+                IFS=',' read -ra tags <<< "$1"
+                ;;
+            *)
+                if [[ -z "$name" ]]; then
+                    name="$1"
+                elif [[ -z "$path" ]]; then
+                    path="$1"
+                fi
+                ;;
+        esac
+        shift
+    done
+
+    # Defaults
+    if [[ -z "$name" ]]; then
+        name=$(basename "$(pwd)")
+        path=$(pwd)
+        log_info "Using current directory name: $name"
+    elif [[ -z "$path" ]]; then
+        path=$(pwd)
+    fi
+
+    # Validate name (no colons, reasonable characters)
+    if [[ ! "$name" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+        log_error "Invalid project name: '$name'"
+        log_error "Use only letters, numbers, underscore, dash, and dot"
+        exit 1
+    fi
+
+    # Resolve to absolute path
+    local abs_path
+    abs_path=$(cd "$path" 2>/dev/null && pwd) || {
+        log_error "Path does not exist or is not accessible: $path"
+        exit 1
+    }
+
+    # Check for duplicate
+    if project_exists "$name"; then
+        local existing
+        existing=$(get_project_path "$name")
+        log_warn "Project '$name' already exists at: $existing"
+        log_info "Updating to: $abs_path"
+    fi
+
+    local now
+    now=$(date +%s)
+
+    # Convert tags array to JSON
+    local tags_json
+    if [[ ${#tags[@]} -gt 0 ]]; then
+        tags_json=$(printf '%s\n' "${tags[@]}" | jq -R . | jq -s .)
+    else
+        tags_json='[]'
+    fi
+
+    # Add to JSON with new format
+    local tmp_file
+    tmp_file=$(mktemp)
+    jq --arg n "$name" --arg p "$abs_path" --argjson tags "$tags_json" --argjson now "$now" '
+        .[$n] = {path: $p, tags: $tags, visits: 0, last_visit: $now}
+    ' "$PROJECTS_FILE" > "$tmp_file"
+    mv "$tmp_file" "$PROJECTS_FILE"
+
+    if [[ ${#tags[@]} -gt 0 ]]; then
+        log_ok "Added project '$name' -> $abs_path (tags: ${tags[*]})"
+    else
+        log_ok "Added project '$name' -> $abs_path"
+    fi
+}
+
+# Add tags to a project
+add_tags() {
+    local name="$1"
+    shift
+    local new_tags=("$@")
+
+    if ! project_exists "$name"; then
+        log_error "Project '$name' not found"
+        exit 1
+    fi
+
+    local tags_json
+    tags_json=$(printf '%s\n' "${new_tags[@]}" | jq -R . | jq -s .)
+
+    local tmp_file
+    tmp_file=$(mktemp)
+    jq --arg n "$name" --argjson new_tags "$tags_json" '
+        .[$n].tags = ((.[$n].tags // []) + $new_tags | unique)
+    ' "$PROJECTS_FILE" > "$tmp_file"
+    mv "$tmp_file" "$PROJECTS_FILE"
+
+    log_ok "Added tags to '$name': ${new_tags[*]}"
+}
+
+# Remove tags from a project
+remove_tags() {
+    local name="$1"
+    shift
+    local rm_tags=("$@")
+
+    if ! project_exists "$name"; then
+        log_error "Project '$name' not found"
+        exit 1
+    fi
+
+    local tags_json
+    tags_json=$(printf '%s\n' "${rm_tags[@]}" | jq -R . | jq -s .)
+
+    local tmp_file
+    tmp_file=$(mktemp)
+    jq --arg n "$name" --argjson rm_tags "$tags_json" '
+        .[$n].tags = ((.[$n].tags // []) - $rm_tags)
+    ' "$PROJECTS_FILE" > "$tmp_file"
+    mv "$tmp_file" "$PROJECTS_FILE"
+
+    log_ok "Removed tags from '$name': ${rm_tags[*]}"
+}
+
+# Remove a project
+remove_project() {
+    local name="$1"
+
+    if ! project_exists "$name"; then
+        log_error "Project '$name' not found"
+        exit 1
+    fi
+
+    local path
+    path=$(get_project_path "$name")
+
+    local tmp_file
+    tmp_file=$(mktemp)
+    jq --arg n "$name" 'del(.[$n])' "$PROJECTS_FILE" > "$tmp_file"
+    mv "$tmp_file" "$PROJECTS_FILE"
+
+    log_ok "Removed project '$name' ($path)"
+}
+
+# List all projects
+list_projects() {
+    local filter_tag="${1:-}"
+    local count
+    count=$(project_count)
+
+    if [[ "$count" -eq 0 ]]; then
+        log_info "No projects saved yet."
+        log_info "Add one with: devproj add <name> [path]"
+        return
+    fi
+
+    if [[ -n "$filter_tag" ]]; then
+        log_info "Projects tagged '$filter_tag':"
+    else
+        log_info "Saved projects ($count):"
+    fi
+    echo "" >&2
+
+    # Get projects sorted by frecency
+    local projects_data
+    if [[ -n "$filter_tag" ]]; then
+        projects_data=$(jq -r --arg tag "$filter_tag" '
+            to_entries
+            | map(select(.value.tags | contains([$tag])))
+            | sort_by(-(.value.visits // 0))
+            | .[]
+            | "\(.key)\t\(.value.path)\t\(.value.tags | join(","))\t\(.value.visits // 0)"
+        ' "$PROJECTS_FILE")
+    else
+        projects_data=$(jq -r '
+            to_entries
+            | sort_by(-(.value.visits // 0))
+            | .[]
+            | "\(.key)\t\(.value.path)\t\(.value.tags | join(","))\t\(.value.visits // 0)"
+        ' "$PROJECTS_FILE")
+    fi
+
+    if [[ -z "$projects_data" ]]; then
+        log_info "No projects found with tag '$filter_tag'"
+        return
+    fi
+
+    # Format output
+    while IFS=$'\t' read -r name path tags visits; do
+        local tag_display=""
+        if [[ -n "$tags" ]]; then
+            tag_display=" ${DIM}[${tags}]${NC}"
+        fi
+        local visit_display=""
+        if [[ "$visits" -gt 0 ]]; then
+            visit_display=" ${DIM}(${visits})${NC}"
+        fi
+
+        if [[ -d "$path" ]]; then
+            printf "  ${GREEN}%-22s${NC}${tag_display}${visit_display} -> %s\n" "$name" "$path" >&2
+        else
+            printf "  ${RED}%-22s${NC}${tag_display} -> %s ${RED}(missing!)${NC}\n" "$name" "$path" >&2
+        fi
+    done <<< "$projects_data"
+}
+
+# Interactive selection with fzf (sorted by frecency)
+select_project() {
+    local filter_tag="${1:-}"
+    require_fzf
+
+    local count
+    count=$(project_count)
+
+    if [[ "$count" -eq 0 ]]; then
+        log_error "No projects saved. Add one with: devproj add <name> [path]"
+        exit 1
+    fi
+
+    # Build fzf input sorted by frecency
+    local fzf_input
+    if [[ -n "$filter_tag" ]]; then
+        fzf_input=$(jq -r --arg tag "$filter_tag" '
+            to_entries
+            | map(select(.value.tags | contains([$tag])))
+            | sort_by(-(.value.visits // 0))
+            | .[]
+            | "\(.key)\t\(.value.path)\t\(.value.tags | join(","))"
+        ' "$PROJECTS_FILE" | \
+            while IFS=$'\t' read -r name path tags; do
+                local tag_display=""
+                [[ -n "$tags" ]] && tag_display=" [$tags]"
+                if [[ -d "$path" ]]; then
+                    printf "%-22s%-12s  ->  %s\n" "$name" "$tag_display" "$path"
+                else
+                    printf "%-22s%-12s  ->  %s (missing!)\n" "$name" "$tag_display" "$path"
+                fi
+            done)
+    else
+        fzf_input=$(jq -r '
+            to_entries
+            | sort_by(-(.value.visits // 0))
+            | .[]
+            | "\(.key)\t\(.value.path)\t\(.value.tags | join(","))"
+        ' "$PROJECTS_FILE" | \
+            while IFS=$'\t' read -r name path tags; do
+                local tag_display=""
+                [[ -n "$tags" ]] && tag_display=" [$tags]"
+                if [[ -d "$path" ]]; then
+                    printf "%-22s%-12s  ->  %s\n" "$name" "$tag_display" "$path"
+                else
+                    printf "%-22s%-12s  ->  %s (missing!)\n" "$name" "$tag_display" "$path"
+                fi
+            done)
+    fi
+
+    if [[ -z "$fzf_input" ]]; then
+        log_error "No projects found${filter_tag:+ with tag '$filter_tag'}"
+        exit 1
+    fi
+
+    local header="Select a project (ESC to cancel)"
+    [[ -n "$filter_tag" ]] && header="Projects tagged '$filter_tag' (ESC to cancel)"
+
+    # Run fzf
+    local selected
+    selected=$(echo "$fzf_input" | fzf \
+        --height=40% \
+        --layout=reverse \
+        --border=rounded \
+        --prompt="Project> " \
+        --header="$header" \
+        --preview='dir=$(echo {} | sed "s/.*->  //" | sed "s/ (missing!)//");
+                   if [[ -d "$dir" ]]; then
+                       echo "📁 $dir" && echo ""
+                       if [[ -f "$dir/README.md" ]]; then
+                           echo "📄 README.md:" && head -20 "$dir/README.md"
+                       elif [[ -d "$dir/.git" ]]; then
+                           echo "🔀 Git branch: $(git -C "$dir" branch --show-current 2>/dev/null)"
+                           echo "" && ls -la "$dir" | head -15
+                       else
+                           ls -la "$dir" | head -20
+                       fi
+                   else
+                       echo "Directory does not exist!"
+                   fi' \
+        --preview-window=right:50%:wrap \
+        --ansi \
+    ) || true  # Don't exit on ESC
+
+    # Extract path from selection
+    if [[ -n "$selected" ]]; then
+        local path
+        path=$(echo "$selected" | sed 's/.*->  //' | sed 's/ (missing!)//')
+        echo "$path"
+    fi
+}
+
+# Get path for a specific project (for direct name lookup) and track visit
+cmd_get() {
+    local name="$1"
+    local track="${2:-true}"
+
+    if ! project_exists "$name"; then
+        exit 1
+    fi
+
+    # Track the visit for frecency
+    [[ "$track" == "true" ]] && record_visit "$name"
+
+    get_project_path "$name"
+}
+
+# Get project info for tab customization (name, path, first tag)
+cmd_info() {
+    local name="$1"
+
+    if ! project_exists "$name"; then
+        exit 1
+    fi
+
+    local path first_tag
+    path=$(jq -r --arg n "$name" '.[$n].path // empty' "$PROJECTS_FILE")
+    first_tag=$(jq -r --arg n "$name" '.[$n].tags[0] // empty' "$PROJECTS_FILE")
+
+    # Output tab-separated: name, path, first_tag
+    printf '%s\t%s\t%s\n' "$name" "$path" "$first_tag"
+}
+
+# Find project name by path
+find_project_by_path() {
+    local search_path="$1"
+    jq -r --arg p "$search_path" 'to_entries[] | select(.value.path == $p) | .key' "$PROJECTS_FILE" | head -1
+}
+
+# Show help
+show_help() {
+    cat >&2 << 'EOF'
+devproj - Quick Project Navigator (v2)
+
+USAGE:
+    devproj                     Interactive fuzzy search (sorted by frecency)
+    devproj <name>              Jump directly to named project
+    devproj @<tag>              Interactive search filtered by tag
+    devproj add <name> [path] [--tag t1,t2]   Add project with optional tags
+    devproj list [@tag]         List all projects (optionally filtered)
+    devproj remove <name>       Remove a project
+    devproj tag <name> <tags>   Add tags to a project
+    devproj untag <name> <tags> Remove tags from a project
+    devproj code [name]         Open project in VS Code
+    devproj iterm [name]        Open project in new iTerm window
+    devproj help                Show this help
+
+ALIASES:
+    dp                          Short alias for devproj
+
+EXAMPLES:
+    devproj add myapp                    # Add current dir as 'myapp'
+    devproj add api ~/code --tag work    # Add with tag
+    devproj                              # Fuzzy search (frecency sorted)
+    devproj @work                        # Search only 'work' tagged projects
+    devproj tag myapp personal           # Add 'personal' tag
+    devproj code myapp                   # Open in VS Code
+
+DATA STORAGE:
+    Projects are stored in: ~/.config/devproj/projects.json
+
+DEPENDENCIES:
+    - fzf (for interactive selection)
+    - jq (for JSON processing)
+EOF
+}
+
+# Main entry point
+main() {
+    require_jq
+    init_config
+    migrate_data
+
+    local cmd="${1:-}"
+
+    case "$cmd" in
+        select)
+            select_project "${2:-}"
+            ;;
+        get)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj-core get <name>"; exit 1; }
+            cmd_get "$2"
+            ;;
+        get-notrack)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj-core get-notrack <name>"; exit 1; }
+            cmd_get "$2" "false"
+            ;;
+        info)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj-core info <name>"; exit 1; }
+            cmd_info "$2"
+            ;;
+        find-by-path)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj-core find-by-path <path>"; exit 1; }
+            find_project_by_path "$2"
+            ;;
+        add)
+            shift
+            add_project "$@"
+            ;;
+        list)
+            list_projects "${2:-}"
+            ;;
+        remove)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj remove <name>"; exit 1; }
+            remove_project "$2"
+            ;;
+        tag)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj tag <name> <tags...>"; exit 1; }
+            local name="$2"
+            shift 2
+            [[ $# -gt 0 ]] || { log_error "Usage: devproj tag <name> <tags...>"; exit 1; }
+            add_tags "$name" "$@"
+            ;;
+        untag)
+            [[ -n "${2:-}" ]] || { log_error "Usage: devproj untag <name> <tags...>"; exit 1; }
+            local name="$2"
+            shift 2
+            [[ $# -gt 0 ]] || { log_error "Usage: devproj untag <name> <tags...>"; exit 1; }
+            remove_tags "$name" "$@"
+            ;;
+        code)
+            # Output path for VS Code - shell function will run `code`
+            if [[ -n "${2:-}" ]]; then
+                cmd_get "$2"
+            else
+                select_project
+            fi
+            ;;
+        iterm)
+            # Output path for iTerm - shell function will handle
+            if [[ -n "${2:-}" ]]; then
+                cmd_get "$2"
+            else
+                select_project
+            fi
+            ;;
+        help|--help|-h)
+            show_help
+            ;;
+        *)
+            log_error "Unknown command: $cmd"
+            log_error "Run 'devproj help' for usage"
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

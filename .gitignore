@@ -1,0 +1,50 @@
+# macOS
+.DS_Store
+
+# Editor
+*.swp
+*.swo
+*~
+
+# Backup files
+*.backup
+
+# Common Development Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+*.log
+*.tmp
+*.temp
+*~
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+# Git-related temporary files
+.git-rewrite-backup
+*.orig
+*.rej
+.gitconfig.local
+COMMIT_EDITMSG
+MERGE_MSG
+SQUASH_MSG
+.git/COMMIT_EDITMSG
+
+# AI Configuration Hub
+.claude
+.claude/
+CLAUDE-BASE.md
+AGENTS-BASE.md
+.codex
+.codex/
+.serena
+.serena/
+AI-GOALS.md
+.claude-local/
+
