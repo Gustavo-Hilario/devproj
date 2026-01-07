@@ -145,11 +145,40 @@ Projects are stored in `~/.config/devproj/projects.json`:
 }
 ```
 
-## iTerm Tab Colors
+## iTerm2 Configuration
 
-When you navigate to a project, devproj automatically:
-- Sets the tab title to the project name
-- Assigns a consistent color based on the project name (same project = same color)
+For the best experience with devproj, configure iTerm2 as follows:
+
+### Tab Title (Recommended)
+
+To show the project name in the tab title:
+
+1. Open **iTerm2 > Preferences > Profiles > General**
+2. Find the **Title** dropdown
+3. Change it to **"Session Name"**
+
+This allows devproj to set the tab title to the project name when you navigate to a project.
+
+### Tab Colors
+
+devproj **automatically sets the tab background color** when you navigate to a project. Each project gets a consistent color based on its name (same project = same color every time). This feature works out of the box with no configuration needed.
+
+### Bold Tab Titles (Optional)
+
+iTerm2 supports basic HTML formatting in tab titles. To enable:
+
+1. Open **iTerm2 > Preferences > Appearance > Tabs**
+2. Check **"Support basic HTML tags in tab titles"**
+
+This will make project names appear in **bold** in the tab title.
+
+### Disable Auto Title (oh-my-zsh users)
+
+If you use oh-my-zsh and the tab title keeps resetting, add this to your `~/.zshrc` (before oh-my-zsh is loaded):
+
+```bash
+DISABLE_AUTO_TITLE="true"
+```
 
 ## License
 
