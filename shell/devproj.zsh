@@ -11,8 +11,8 @@
 _devproj_set_iterm_tab() {
     local name="$1"
 
-    # Set tab title to project name
-    printf '\e]1;%s\a' "$name"
+    # Set tab title to project name (bold via HTML)
+    printf '\e]1;<b>%s</b>\a' "$name"
 
     # Generate consistent color from project name hash
     # Same project always gets the same color
