@@ -67,7 +67,7 @@ func main() {
 
 	// Interactive TUI mode
 	m := NewModel(configDir)
-	p := tea.NewProgram(m, tea.WithAltScreen())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithOutput(os.Stderr))
 
 	finalModel, err := p.Run()
 	if err != nil {
