@@ -13,10 +13,26 @@ const (
 	colorAccent  = "#06B6D4" // cyan — paths, links
 	colorSuccess = "#22C55E" // green — selected, active
 	colorWarning = "#EAB308" // yellow — attention
+	colorOrange  = "#F97316" // orange — medium priority
 	colorDanger  = "#EF4444" // red — remove, error
+	colorBlue    = "#3B82F6" // blue — info
 	colorDim     = "#888888" // gray — secondary text
 	colorDark    = "#444444" // dark gray — borders, inactive
 )
+
+// Curated bright tag colors (readable on dark backgrounds)
+var tagColors = []string{
+	"#F472B6", // pink
+	"#60A5FA", // blue
+	"#34D399", // emerald
+	"#FBBF24", // amber
+	"#A78BFA", // violet
+	"#FB923C", // orange
+	"#2DD4BF", // teal
+	"#F87171", // red
+	"#818CF8", // indigo
+	"#4ADE80", // green
+}
 
 // Module-level Lip Gloss styles
 var (
@@ -57,31 +73,46 @@ var (
 			Foreground(lipgloss.Color(colorDim))
 )
 
-// HashColor generates a consistent hex color from a string (for tag pills).
+// HashColor generates a consistent hex color from a string.
+// Uses a curated bright palette for readability on dark backgrounds.
 func HashColor(name string) string {
 	hash := md5.Sum([]byte(name))
-	return fmt.Sprintf("#%02x%02x%02x", hash[0], hash[1], hash[2])
+	idx := int(hash[0]) % len(tagColors)
+	return tagColors[idx]
 }
 
-// TagPill renders a tag name as a styled pill with a consistent color.
+// TagPill renders a tag name as a styled colored pill.
 func TagPill(tag string) string {
+	color := HashColor(tag)
 	style := lipgloss.NewStyle().
-		Foreground(lipgloss.Color(HashColor(tag)))
+		Foreground(lipgloss.Color(color))
 	return style.Render("[" + tag + "]")
 }
 
-// FrecencyIndicator renders a visual frecency heat block.
+// FrecencyIndicator renders a visual frecency heat bar.
 func FrecencyIndicator(score float64) string {
 	var color string
+	var icon string
 	switch {
 	case score >= 20:
-		color = colorSuccess // hot
+		color = colorSuccess
+		icon = "●"
 	case score >= 5:
-		color = colorWarning // warm
+		color = colorWarning
+		icon = "●"
 	case score >= 1:
-		color = colorAccent // cool
+		color = colorBlue
+		icon = "●"
 	default:
-		color = colorDark // cold
+		color = colorDark
+		icon = "○"
 	}
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render("██")
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render(icon)
+}
+
+// TermHashColor generates a hex color from a project name (for cmux status pill).
+// Uses full MD5 hash for unique terminal colors.
+func TermHashColor(name string) string {
+	hash := md5.Sum([]byte(name))
+	return fmt.Sprintf("#%02x%02x%02x", hash[0], hash[1], hash[2])
 }

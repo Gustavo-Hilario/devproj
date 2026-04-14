@@ -45,7 +45,7 @@ func RenameForProject(name, path string) {
 // renameCmux handles cmux workspace/tab renaming with surface count check.
 func renameCmux(name string) {
 	surfaceCount := countCmuxSurfaces()
-	color := termHashColor(name)
+	color := TermHashColor(name)
 
 	if surfaceCount <= 1 {
 		// Fresh workspace: rename workspace + set status pill
@@ -87,12 +87,6 @@ func renameITerm(name string) {
 // renameGeneric sets the terminal title via standard OSC sequence.
 func renameGeneric(name string) {
 	fmt.Fprintf(os.Stderr, "\033]0;%s\a", name)
-}
-
-// termHashColor generates a hex color from a project name (for cmux status pill).
-func termHashColor(name string) string {
-	hash := md5.Sum([]byte(name))
-	return "#" + fmt.Sprintf("%02x%02x%02x", hash[0], hash[1], hash[2])
 }
 
 // countCmuxSurfacesStr returns the surface count as a string (for testing).

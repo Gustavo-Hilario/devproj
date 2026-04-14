@@ -37,18 +37,18 @@ func TestDetectTerminalGeneric(t *testing.T) {
 }
 
 func TestTermHashColor(t *testing.T) {
-	color := termHashColor("myproject")
+	color := TermHashColor("myproject")
 	if color[0] != '#' || len(color) != 7 {
-		t.Errorf("termHashColor() = %q, want #xxxxxx format", color)
+		t.Errorf("TermHashColor() = %q, want #xxxxxx format", color)
 	}
 
 	// Same input should always produce same output
-	if color2 := termHashColor("myproject"); color != color2 {
-		t.Errorf("termHashColor not consistent: %q != %q", color, color2)
+	if color2 := TermHashColor("myproject"); color != color2 {
+		t.Errorf("TermHashColor not consistent: %q != %q", color, color2)
 	}
 
 	// Different input should produce different output
-	if color3 := termHashColor("other"); color == color3 {
+	if color3 := TermHashColor("other"); color == color3 {
 		t.Errorf("different names produced same color: %q", color)
 	}
 }

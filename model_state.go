@@ -33,25 +33,28 @@ func (i projectItem) Title() string {
 	indicator := FrecencyIndicator(i.score)
 	name := titleStyle.Render(i.name)
 	ts := dimStyle.Render(relativeTime(i.project.LastVisit))
-	return fmt.Sprintf("%s %s  %s", indicator, name, ts)
+
+	// Tag pills inline with title for visual richness
+	var tagStr string
+	if len(i.project.Tags) > 0 {
+		var pills []string
+		for _, tag := range i.project.Tags {
+			pills = append(pills, TagPill(tag))
+		}
+		tagStr = " " + strings.Join(pills, " ")
+	}
+
+	return fmt.Sprintf("%s %s%s  %s", indicator, name, tagStr, ts)
 }
 
 func (i projectItem) Description() string {
-	var parts []string
-
-	// Path (dimmed, truncated to home-relative)
+	// Path (dimmed, home-relative)
 	path := i.project.Path
 	if home, err := homeDir(); err == nil && strings.HasPrefix(path, home) {
 		path = "~" + path[len(home):]
 	}
-	parts = append(parts, pathStyle.Render(path))
 
-	// Tag pills
-	for _, tag := range i.project.Tags {
-		parts = append(parts, TagPill(tag))
-	}
-
-	return strings.Join(parts, "  ")
+	return accentStyle.Render(path)
 }
 
 func (i projectItem) FilterValue() string {
