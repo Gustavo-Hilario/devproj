@@ -102,6 +102,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		RecordVisit(m.store, item.name)
 		SaveProjects(filepath.Join(m.configDir, "projects.json"), m.store)
+		RenameForProject(item.name, item.project.Path)
 		m.selectedPath = item.project.Path
 		return m, tea.Quit
 

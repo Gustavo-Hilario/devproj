@@ -32,8 +32,8 @@ echo ""
 log_info "Checking dependencies..."
 
 missing_deps=()
-if ! command -v fzf &>/dev/null; then
-    missing_deps+=("fzf")
+if ! command -v go &>/dev/null; then
+    missing_deps+=("go")
 fi
 if ! command -v jq &>/dev/null; then
     missing_deps+=("jq")
@@ -44,7 +44,7 @@ if [[ ${#missing_deps[@]} -gt 0 ]]; then
     log_info "Install with: brew install ${missing_deps[*]}"
     exit 1
 fi
-log_ok "Dependencies OK (fzf, jq)"
+log_ok "Dependencies OK (go, jq)"
 
 # Create ~/bin if it doesn't exist
 if [[ ! -d "$HOME/bin" ]]; then
@@ -52,17 +52,19 @@ if [[ ! -d "$HOME/bin" ]]; then
     mkdir -p "$HOME/bin"
 fi
 
-# Symlink devproj-core to ~/bin (enables live development)
-log_info "Installing devproj-core to ~/bin..."
-ln -sf "$SCRIPT_DIR/bin/devproj-core" "$HOME/bin/devproj-core"
-chmod +x "$HOME/bin/devproj-core"
-log_ok "Installed devproj-core"
+# Build Go binary
+log_info "Building devproj binary..."
+(cd "$SCRIPT_DIR" && go build -o devproj .)
+if [[ $? -ne 0 ]]; then
+    log_error "Go build failed"
+    exit 1
+fi
+log_ok "Built devproj binary"
 
-# Symlink devproj-tab to ~/bin
-log_info "Installing devproj-tab to ~/bin..."
-ln -sf "$SCRIPT_DIR/bin/devproj-tab" "$HOME/bin/devproj-tab"
-chmod +x "$HOME/bin/devproj-tab"
-log_ok "Installed devproj-tab"
+# Symlink binary to ~/bin
+log_info "Installing devproj to ~/bin..."
+ln -sf "$SCRIPT_DIR/devproj" "$HOME/bin/devproj"
+log_ok "Installed devproj"
 
 # Create config directory
 if [[ ! -d "$HOME/.config/devproj" ]]; then
