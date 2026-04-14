@@ -1,43 +1,21 @@
 #!/usr/bin/env zsh
 #
 # devproj - Quick Project Navigator
-# https://github.com/yourusername/devproj
 #
 # Source this file in your ~/.zshrc:
 #   source ~/path/to/devproj/shell/devproj.zsh
 #
 
-# iTerm tab customization helper
-_devproj_set_iterm_tab() {
-    local name="$1"
-
-    # Set tab title to project name (bold via HTML)
-    printf '\e]1;<b>%s</b>\a' "$name"
-
-    # Generate consistent color from project name hash
-    # Same project always gets the same color
-    local hash=$(echo -n "$name" | md5 | cut -c1-6)
-    local r=$((16#${hash:0:2}))
-    local g=$((16#${hash:2:2}))
-    local b=$((16#${hash:4:2}))
-
-    # Set tab color
-    printf '\e]6;1;bg;red;brightness;%d\a' "$r"
-    printf '\e]6;1;bg;green;brightness;%d\a' "$g"
-    printf '\e]6;1;bg;blue;brightness;%d\a' "$b"
-}
-
 # Main devproj function
 devproj() {
     local core_script="$HOME/bin/devproj-core"
+    local tab_script="$HOME/bin/devproj-tab"
 
     case "${1:-}" in
         add|remove|tag|untag|help|--help|-h)
-            # Commands that don't need special handling
             "$core_script" "$@"
             ;;
         list)
-            # List supports optional @tag filter
             if [[ "${2:-}" == @* ]]; then
                 "$core_script" list "${2#@}"
             else
@@ -45,15 +23,11 @@ devproj() {
             fi
             ;;
         code)
-            # Open in VS Code
-            local result selected_path
+            local selected_path
             if [[ -n "${2:-}" ]]; then
-                # Direct name lookup returns just path
                 selected_path=$("$core_script" code "$2")
             else
-                # Interactive selection returns "name\tpath"
-                result=$("$core_script" code)
-                selected_path=$(echo "$result" | cut -f2)
+                selected_path=$("$core_script" code)
             fi
             if [[ -n "$selected_path" && -d "$selected_path" ]]; then
                 code "$selected_path"
@@ -61,17 +35,11 @@ devproj() {
             fi
             ;;
         iterm)
-            # Open in new iTerm window
-            local result proj_name selected_path
+            local selected_path
             if [[ -n "${2:-}" ]]; then
-                # Direct name lookup returns just path
-                proj_name="$2"
                 selected_path=$("$core_script" iterm "$2")
             else
-                # Interactive selection returns "name\tpath"
-                result=$("$core_script" iterm)
-                proj_name=$(echo "$result" | cut -f1)
-                selected_path=$(echo "$result" | cut -f2)
+                selected_path=$("$core_script" iterm)
             fi
             if [[ -n "$selected_path" && -d "$selected_path" ]]; then
                 osascript -e "
@@ -79,59 +47,69 @@ devproj() {
                         activate
                         create window with default profile
                         tell current session of current window
-                            write text \"cd $(printf %q "$selected_path") && printf '\\\\e]1;$proj_name\\\\a'\"
+                            write text \"cd $(printf %q "$selected_path")\"
                         end tell
                     end tell
                 "
                 echo "Opened in iTerm: $selected_path"
             fi
             ;;
+        cmux)
+            local proj_name="${2:-}"
+            local selected_path
+            if [[ -n "$proj_name" ]]; then
+                selected_path=$("$core_script" get "$proj_name" 2>/dev/null)
+            else
+                selected_path=$("$core_script" select)
+                proj_name=$("$core_script" find-by-path "$selected_path" 2>/dev/null)
+            fi
+            if [[ -n "$selected_path" && -d "$selected_path" ]]; then
+                local display_name="${proj_name:-$(basename "$selected_path")}"
+                cmux new-workspace --cwd "$selected_path"
+                sleep 0.3
+                "$tab_script" "$display_name" "$selected_path"
+                echo "Opened in cmux: $selected_path"
+            elif [[ -n "$selected_path" ]]; then
+                echo "Error: Directory does not exist: $selected_path" >&2
+                return 1
+            fi
+            ;;
         "")
-            # Interactive mode - fuzzy search all projects
-            # select returns "name\tpath" format
-            local result proj_name selected_path
-            result=$("$core_script" select)
-            if [[ -n "$result" ]]; then
-                proj_name=$(echo "$result" | cut -f1)
-                selected_path=$(echo "$result" | cut -f2)
-                if [[ -d "$selected_path" ]]; then
-                    cd "$selected_path" || return 1
-                    _devproj_set_iterm_tab "$proj_name"
-                    echo "Changed to: $selected_path"
-                else
-                    echo "Error: Directory does not exist: $selected_path" >&2
-                    return 1
-                fi
+            local selected_path
+            selected_path=$("$core_script" select)
+            if [[ -n "$selected_path" && -d "$selected_path" ]]; then
+                cd "$selected_path" || return 1
+                local proj_name
+                proj_name=$("$core_script" find-by-path "$selected_path" 2>/dev/null)
+                [[ -n "$proj_name" ]] && "$tab_script" "$proj_name" "$selected_path"
+                echo "Changed to: $selected_path"
+            elif [[ -n "$selected_path" ]]; then
+                echo "Error: Directory does not exist: $selected_path" >&2
+                return 1
             fi
             ;;
         @*)
-            # Tag filter: devproj @work
-            # select returns "name\tpath" format
             local tag="${1#@}"
-            local result proj_name selected_path
-            result=$("$core_script" select "$tag")
-            if [[ -n "$result" ]]; then
-                proj_name=$(echo "$result" | cut -f1)
-                selected_path=$(echo "$result" | cut -f2)
-                if [[ -d "$selected_path" ]]; then
-                    cd "$selected_path" || return 1
-                    _devproj_set_iterm_tab "$proj_name"
-                    echo "Changed to: $selected_path"
-                else
-                    echo "Error: Directory does not exist: $selected_path" >&2
-                    return 1
-                fi
+            local selected_path
+            selected_path=$("$core_script" select "$tag")
+            if [[ -n "$selected_path" && -d "$selected_path" ]]; then
+                cd "$selected_path" || return 1
+                local proj_name
+                proj_name=$("$core_script" find-by-path "$selected_path" 2>/dev/null)
+                [[ -n "$proj_name" ]] && "$tab_script" "$proj_name" "$selected_path"
+                echo "Changed to: $selected_path"
+            elif [[ -n "$selected_path" ]]; then
+                echo "Error: Directory does not exist: $selected_path" >&2
+                return 1
             fi
             ;;
         *)
-            # Direct project name lookup
             local proj_name="$1"
             local selected_path
             selected_path=$("$core_script" get "$proj_name" 2>/dev/null)
             if [[ -n "$selected_path" && -d "$selected_path" ]]; then
                 cd "$selected_path" || return 1
-                # Set iTerm tab title and color
-                _devproj_set_iterm_tab "$proj_name"
+                "$tab_script" "$proj_name" "$selected_path"
                 echo "Changed to: $selected_path"
             elif [[ -n "$selected_path" ]]; then
                 echo "Error: Directory does not exist: $selected_path" >&2

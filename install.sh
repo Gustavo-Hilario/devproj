@@ -58,6 +58,12 @@ ln -sf "$SCRIPT_DIR/bin/devproj-core" "$HOME/bin/devproj-core"
 chmod +x "$HOME/bin/devproj-core"
 log_ok "Installed devproj-core"
 
+# Symlink devproj-tab to ~/bin
+log_info "Installing devproj-tab to ~/bin..."
+ln -sf "$SCRIPT_DIR/bin/devproj-tab" "$HOME/bin/devproj-tab"
+chmod +x "$HOME/bin/devproj-tab"
+log_ok "Installed devproj-tab"
+
 # Create config directory
 if [[ ! -d "$HOME/.config/devproj" ]]; then
     log_info "Creating config directory..."

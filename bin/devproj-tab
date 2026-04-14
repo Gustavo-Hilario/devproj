@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#
+# devproj-tab - Terminal tab/workspace customization for devproj
+#
+# Usage: devproj-tab <name>
+#
+# Behavior by terminal:
+#   cmux (1 surface):  rename workspace + status pill
+#   cmux (>1 surfaces): rename current tab only
+#   iTerm:             OSC tab title + color
+#   Other:             OSC title fallback
+
+set -uo pipefail
+
+name="${1:?Usage: devproj-tab <name>}"
+
+# Generate consistent hex color from project name
+hash_color() {
+    local hash
+    hash=$(echo -n "$1" | md5 | cut -c1-6)
+    echo "#$hash"
+}
+
+# --- Main ---
+
+if [[ -n "${CMUX_WORKSPACE_ID:-}" ]]; then
+    # cmux: check surface count to decide rename scope
+    surface_count=$(cmux list-pane-surfaces 2>/dev/null | wc -l | tr -d ' ')
+
+    if [[ "${surface_count:-0}" -le 1 ]]; then
+        # Fresh workspace: rename workspace + status pill
+        cmux rename-workspace "$name" 2>/dev/null
+        cmux set-status project "$name" --color "$(hash_color "$name")" 2>/dev/null
+    else
+        # Existing workspace with tabs: only rename current tab
+        cmux rename-tab --surface "${CMUX_SURFACE_ID}" "$name" 2>/dev/null
+    fi
+
+elif [[ "${TERM_PROGRAM:-}" == "iTerm.app" ]]; then
+    # iTerm: OSC escape codes for tab title + color
+    printf '\e]1;%s\a' "$name"
+    hash=$(echo -n "$name" | md5 | cut -c1-6)
+    r=$((16#${hash:0:2}))
+    g=$((16#${hash:2:2}))
+    b=$((16#${hash:4:2}))
+    printf '\e]6;1;bg;red;brightness;%d\a' "$r"
+    printf '\e]6;1;bg;green;brightness;%d\a' "$g"
+    printf '\e]6;1;bg;blue;brightness;%d\a' "$b"
+
+else
+    # Fallback: standard OSC title
+    printf '\e]0;%s\a' "$name"
+fi
