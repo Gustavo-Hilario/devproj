@@ -7,9 +7,14 @@ import (
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func main() {
+	// The shell shim captures stdout with $(), so Lip Gloss detects stdout
+	// as non-TTY and disables colors. Point it at stderr (the real terminal).
+	lipgloss.SetDefaultRenderer(lipgloss.NewRenderer(os.Stderr))
+
 	noTUI := flag.Bool("no-tui", false, "Print path without interactive TUI")
 	tagFlag := flag.String("tag", "", "Filter by tag")
 	flag.Parse()
