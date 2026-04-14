@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // viewMode determines which screen the TUI is showing.
@@ -21,6 +24,34 @@ const (
 	viewSettings
 	viewHelp
 )
+
+// projectDelegate is a custom list.ItemDelegate that renders pre-styled
+// strings directly, preserving embedded ANSI color codes.
+type projectDelegate struct{}
+
+func (d projectDelegate) Height() int                               { return 2 }
+func (d projectDelegate) Spacing() int                              { return 0 }
+func (d projectDelegate) Update(_ tea.Msg, _ *list.Model) tea.Cmd { return nil }
+
+func (d projectDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
+	pi, ok := item.(projectItem)
+	if !ok {
+		return
+	}
+
+	title := pi.Title()
+	desc := pi.Description()
+
+	if index == m.Index() {
+		// Selected: purple left border
+		bar := lipgloss.NewStyle().
+			Foreground(lipgloss.Color(colorPrimary)).
+			Render("│")
+		fmt.Fprintf(w, " %s %s\n %s %s", bar, title, bar, desc)
+	} else {
+		fmt.Fprintf(w, "   %s\n   %s", title, desc)
+	}
+}
 
 // projectItem implements list.Item for the Bubble Tea list component.
 type projectItem struct {

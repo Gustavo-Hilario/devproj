@@ -6,7 +6,6 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // Model is the main Bubble Tea model for the devproj TUI.
@@ -53,29 +52,7 @@ type Model struct {
 
 // NewModel creates and initializes the TUI model.
 func NewModel(configDir string) Model {
-	delegate := list.NewDefaultDelegate()
-	delegate.ShowDescription = true
-	delegate.SetHeight(2)
-	delegate.SetSpacing(0)
-
-	// Customize delegate styles to preserve inline ANSI colors from Title()/Description()
-	delegate.Styles.NormalTitle = lipgloss.NewStyle().Padding(0, 0, 0, 2)
-	delegate.Styles.NormalDesc = lipgloss.NewStyle().Padding(0, 0, 0, 2)
-	delegate.Styles.SelectedTitle = lipgloss.NewStyle().
-		Padding(0, 0, 0, 1).
-		Border(lipgloss.NormalBorder(), false, false, false, true).
-		BorderForeground(lipgloss.Color(colorPrimary))
-	delegate.Styles.SelectedDesc = lipgloss.NewStyle().
-		Padding(0, 0, 0, 1).
-		Border(lipgloss.NormalBorder(), false, false, false, true).
-		BorderForeground(lipgloss.Color(colorPrimary))
-	delegate.Styles.DimmedTitle = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(colorDark)).
-		Padding(0, 0, 0, 2)
-	delegate.Styles.DimmedDesc = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(colorDark)).
-		Padding(0, 0, 0, 2)
-
+	delegate := projectDelegate{}
 	l := list.New([]list.Item{}, delegate, 0, 0)
 	l.Title = "devproj"
 	l.SetShowHelp(false)
