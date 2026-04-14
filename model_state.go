@@ -29,7 +29,7 @@ const (
 // strings directly, preserving embedded ANSI color codes.
 type projectDelegate struct{}
 
-func (d projectDelegate) Height() int                               { return 3 }
+func (d projectDelegate) Height() int                               { return 5 }
 func (d projectDelegate) Spacing() int                              { return 0 }
 func (d projectDelegate) Update(_ tea.Msg, _ *list.Model) tea.Cmd { return nil }
 
@@ -41,11 +41,22 @@ func (d projectDelegate) Render(w io.Writer, m list.Model, index int, item list.
 
 	selected := index == m.Index()
 
-	// Line 1: frecency dot + project name (bold, prominent)
-	indicator := FrecencyIndicator(pi.score)
-	name := titleStyle.Render(pi.name)
+	// Name in a bordered box
+	borderColor := colorDark
+	if selected {
+		borderColor = colorPrimary
+	}
+	nameBox := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color(borderColor)).
+		Bold(true).
+		Foreground(lipgloss.Color("#FAFAFA")).
+		Padding(0, 1).
+		Render(pi.name)
 
-	// Line 2: path + tags + timestamp (metadata)
+	indicator := FrecencyIndicator(pi.score)
+
+	// Metadata line: path + tags + timestamp
 	path := pi.project.Path
 	if home, err := homeDir(); err == nil && strings.HasPrefix(path, home) {
 		path = "~" + path[len(home):]
@@ -58,13 +69,15 @@ func (d projectDelegate) Render(w io.Writer, m list.Model, index int, item list.
 	metaParts = append(metaParts, dimStyle.Render(relativeTime(pi.project.LastVisit)))
 	meta := strings.Join(metaParts, "  ")
 
-	if selected {
-		bar := lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colorPrimary)).
-			Render("│")
-		fmt.Fprintf(w, " %s %s %s\n %s   %s\n %s", bar, indicator, name, bar, meta, bar)
+	// Render the bordered box (3 lines) + metadata (1 line) + spacing (1 line)
+	// The box renders as 3 lines, so we split it and prepend the indicator on the first line
+	boxLines := strings.Split(nameBox, "\n")
+
+	if len(boxLines) >= 3 {
+		fmt.Fprintf(w, " %s %s\n   %s\n   %s\n     %s\n", indicator, boxLines[0], boxLines[1], boxLines[2], meta)
 	} else {
-		fmt.Fprintf(w, "   %s %s\n     %s\n", indicator, name, meta)
+		// Fallback if box doesn't render as expected
+		fmt.Fprintf(w, " %s %s\n     %s\n", indicator, pi.name, meta)
 	}
 }
 
