@@ -29,7 +29,7 @@ const (
 // strings directly, preserving embedded ANSI color codes.
 type projectDelegate struct{}
 
-func (d projectDelegate) Height() int                               { return 2 }
+func (d projectDelegate) Height() int                               { return 3 }
 func (d projectDelegate) Spacing() int                              { return 0 }
 func (d projectDelegate) Update(_ tea.Msg, _ *list.Model) tea.Cmd { return nil }
 
@@ -39,17 +39,32 @@ func (d projectDelegate) Render(w io.Writer, m list.Model, index int, item list.
 		return
 	}
 
-	title := pi.Title()
-	desc := pi.Description()
+	selected := index == m.Index()
 
-	if index == m.Index() {
-		// Selected: purple left border
+	// Line 1: frecency dot + project name (bold, prominent)
+	indicator := FrecencyIndicator(pi.score)
+	name := titleStyle.Render(pi.name)
+
+	// Line 2: path + tags + timestamp (metadata)
+	path := pi.project.Path
+	if home, err := homeDir(); err == nil && strings.HasPrefix(path, home) {
+		path = "~" + path[len(home):]
+	}
+	var metaParts []string
+	metaParts = append(metaParts, accentStyle.Render(path))
+	for _, tag := range pi.project.Tags {
+		metaParts = append(metaParts, TagPill(tag))
+	}
+	metaParts = append(metaParts, dimStyle.Render(relativeTime(pi.project.LastVisit)))
+	meta := strings.Join(metaParts, "  ")
+
+	if selected {
 		bar := lipgloss.NewStyle().
 			Foreground(lipgloss.Color(colorPrimary)).
 			Render("│")
-		fmt.Fprintf(w, " %s %s\n %s %s", bar, title, bar, desc)
+		fmt.Fprintf(w, " %s %s %s\n %s   %s\n %s", bar, indicator, name, bar, meta, bar)
 	} else {
-		fmt.Fprintf(w, "   %s\n   %s", title, desc)
+		fmt.Fprintf(w, "   %s %s\n     %s\n", indicator, name, meta)
 	}
 }
 
@@ -61,31 +76,11 @@ type projectItem struct {
 }
 
 func (i projectItem) Title() string {
-	indicator := FrecencyIndicator(i.score)
-	name := titleStyle.Render(i.name)
-	ts := dimStyle.Render(relativeTime(i.project.LastVisit))
-
-	// Tag pills inline with title for visual richness
-	var tagStr string
-	if len(i.project.Tags) > 0 {
-		var pills []string
-		for _, tag := range i.project.Tags {
-			pills = append(pills, TagPill(tag))
-		}
-		tagStr = " " + strings.Join(pills, " ")
-	}
-
-	return fmt.Sprintf("%s %s%s  %s", indicator, name, tagStr, ts)
+	return i.name
 }
 
 func (i projectItem) Description() string {
-	// Path (dimmed, home-relative)
-	path := i.project.Path
-	if home, err := homeDir(); err == nil && strings.HasPrefix(path, home) {
-		path = "~" + path[len(home):]
-	}
-
-	return accentStyle.Render(path)
+	return i.project.Path
 }
 
 func (i projectItem) FilterValue() string {
