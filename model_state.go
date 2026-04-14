@@ -89,7 +89,7 @@ func (i projectItem) Description() string {
 }
 
 func (i projectItem) FilterValue() string {
-	return i.name + " " + i.project.Path + " " + strings.Join(i.project.Tags, " ")
+	return i.name + " " + strings.Join(i.project.Tags, " ")
 }
 
 // relativeTime formats a unix timestamp as a human-readable relative time.

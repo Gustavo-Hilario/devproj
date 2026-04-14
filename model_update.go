@@ -150,6 +150,39 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.removeProject = item.name
 		return m, nil
 
+	case "g":
+		// Open in Finder
+		item, ok := m.list.SelectedItem().(projectItem)
+		if ok {
+			exec.Command("open", item.project.Path).Start()
+			m.statusMsg = "Opened in Finder: " + item.name
+		}
+		return m, nil
+
+	case "c":
+		// Open in VS Code
+		item, ok := m.list.SelectedItem().(projectItem)
+		if ok {
+			exec.Command("code", item.project.Path).Start()
+			m.statusMsg = "Opened in VS Code: " + item.name
+		}
+		return m, nil
+
+	case "w":
+		// Open in new cmux workspace
+		item, ok := m.list.SelectedItem().(projectItem)
+		if ok {
+			exec.Command("cmux", "new-workspace", "--cwd", item.project.Path).Run()
+			RenameForProject(item.name, item.project.Path)
+			m.statusMsg = "Opened cmux workspace: " + item.name
+		}
+		return m, nil
+
+	case "r":
+		// Refresh projects from disk
+		m.statusMsg = "Refreshing..."
+		return m, loadProjectsCmd(m.configDir)
+
 	case "s":
 		m.view = viewSettings
 		return m, nil

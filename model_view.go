@@ -43,7 +43,7 @@ func (m Model) viewList() string {
 	statusLine := statusBarStyle.Render(status)
 
 	// Help hint
-	hint := helpStyle.Render("  ? help")
+	hint := helpStyle.Render("  / search · ? help · q quit")
 
 	base := appStyle.Render(
 		lipgloss.JoinVertical(lipgloss.Left, content, statusLine, hint),
@@ -188,14 +188,32 @@ func (m Model) viewSettings() string {
 func (m Model) buildStatusLine() string {
 	var parts []string
 
-	count := len(m.entries)
-	parts = append(parts, fmt.Sprintf("%d projects", count))
+	count := len(m.list.Items())
+	total := len(m.entries)
+	if count != total {
+		parts = append(parts, fmt.Sprintf("%d/%d projects", count, total))
+	} else {
+		parts = append(parts, fmt.Sprintf("%d projects", total))
+	}
 
 	if m.tagFilter != "" {
-		parts = append(parts, "@"+m.tagFilter)
+		parts = append(parts, accentStyle.Render("@"+m.tagFilter))
+	}
+
+	if m.statusMsg != "" && m.statusMsg != m.buildBaseStatus() {
+		parts = append(parts, m.statusMsg)
 	}
 
 	return strings.Join(parts, " · ")
+}
+
+func (m Model) buildBaseStatus() string {
+	count := len(m.list.Items())
+	total := len(m.entries)
+	if count != total {
+		return fmt.Sprintf("%d/%d projects", count, total)
+	}
+	return fmt.Sprintf("%d projects", total)
 }
 
 // formatTags renders tags as colored pills.
