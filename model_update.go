@@ -60,6 +60,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m.list.SetItems(toListItems(msg.entries))
 		m.statusMsg = m.buildStatusLine()
+		if m.firstLoad {
+			m.firstLoad = false
+			return m, func() tea.Msg {
+				return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+			}
+		}
 		return m, nil
 
 	case gitInfoMsg:

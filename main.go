@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"os"
@@ -10,10 +11,24 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+//go:embed COMMANDS.md
+var commandsHelp string
+
 func main() {
+	// `dp help` (subcommand form) — print embedded reference and exit before flag parsing.
+	if len(os.Args) > 1 && os.Args[1] == "help" {
+		fmt.Fprint(os.Stderr, commandsHelp)
+		return
+	}
+
 	// The shell shim captures stdout with $(), so Lip Gloss detects stdout
 	// as non-TTY and disables colors. Point it at stderr (the real terminal).
 	lipgloss.SetDefaultRenderer(lipgloss.NewRenderer(os.Stderr))
+
+	// Custom usage so `--help`/`-h` print the full COMMANDS.md reference.
+	flag.Usage = func() {
+		fmt.Fprint(os.Stderr, commandsHelp)
+	}
 
 	noTUI := flag.Bool("no-tui", false, "Print path without interactive TUI")
 	tagFlag := flag.String("tag", "", "Filter by tag")

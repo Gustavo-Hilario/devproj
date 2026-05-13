@@ -48,6 +48,11 @@ type Model struct {
 
 	// Settings
 	// (placeholder for Task 17)
+
+	// True until the first projectsLoadedMsg has been processed; used to
+	// auto-activate the filter input on startup so the user can type to search
+	// without first pressing '/'.
+	firstLoad bool
 }
 
 // NewModel creates and initializes the TUI model.
@@ -76,6 +81,7 @@ func NewModel(configDir string) Model {
 		keys:           defaultKeyMap(),
 		view:           viewList,
 		configDir:      configDir,
+		firstLoad:      true,
 	}
 }
 

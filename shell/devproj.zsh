@@ -59,7 +59,7 @@ devproj() {
             jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)\t\(.value.path)"' "$cfg" | column -t -s $'\t'
             return
             ;;
-        --no-tui|--help|-h)
+        help|--help|-h|--no-tui)
             "$bin" "$@"
             return
             ;;
